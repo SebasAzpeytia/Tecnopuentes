@@ -250,9 +250,60 @@ export default function EditarIcono() {
       {modo === 'Subir imagen' && (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
           <i className="fa-solid fa-image" style={{ fontSize: '48px', color: 'var(--color-light-gray)', marginBottom: '16px' }}></i>
-          <p style={{ color: 'var(--color-gray)', textAlign: 'center' }}>Selecciona una imagen de tu galería para usar como ícono.</p>
-          <button onClick={() => alert('Próximamente')} style={{ marginTop: '24px', padding: '16px 32px', backgroundColor: 'var(--color-blue)', color: 'var(--color-white)', border: 'none', borderRadius: '999px', fontWeight: 700, cursor: 'pointer' }}>
-            Seleccionar archivo
+          <p style={{ color: 'var(--color-gray)', textAlign: 'center' }}>Selecciona una imagen de tu dispositivo para usar como ícono.</p>
+          <input 
+            type="file" 
+            accept="image/*"
+            style={{ display: 'none' }}
+            id="file-upload"
+            onChange={async (e) => {
+              if (!e.target.files || e.target.files.length === 0) return;
+              const file = e.target.files[0];
+              if (!asiloActivoId || !juegoId || !clave) return;
+              
+              setLoading(true);
+              const path = `${asiloActivoId}/${juegoId}/${clave}-${Date.now()}.png`;
+              
+              const { data, error } = await supabase.storage
+                .from('personalizacion')
+                .upload(path, file, { upsert: true });
+
+              if (error) {
+                console.error('Upload error:', error);
+                alert('Error al subir imagen');
+                setLoading(false);
+                return;
+              }
+
+              const { data: publicUrlData } = supabase.storage
+                .from('personalizacion')
+                .getPublicUrl(path);
+
+              const { error: dbError } = await supabase
+                .from('elementos_personalizables')
+                .upsert({
+                  asilo_id: asiloActivoId,
+                  juego_id: juegoId,
+                  clave,
+                  nombre_visible: elemento,
+                  tipo: 'imagen',
+                  valor: publicUrlData.publicUrl
+                }, { onConflict: 'asilo_id, juego_id, clave' });
+
+              setLoading(false);
+              if (!dbError) {
+                navigate(-1);
+              } else {
+                alert('Error guardando en base de datos');
+              }
+            }}
+          />
+          <button 
+            onClick={() => document.getElementById('file-upload')?.click()} 
+            disabled={loading}
+            style={{ marginTop: '24px', padding: '16px 32px', backgroundColor: 'var(--color-blue)', color: 'var(--color-white)', border: 'none', borderRadius: '999px', fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1 }}
+          >
+            {loading ? 'Subiendo...' : 'Seleccionar archivo'}
           </button>
         </div>
       )}

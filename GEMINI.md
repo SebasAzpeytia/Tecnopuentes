@@ -14,3 +14,6 @@
 ## 4. Control de Versiones (Git)
 - **No manipular el repositorio**: NO ejecutar comandos como `git commit`, `git add`, `git merge`, `git push`, o cualquier comando que altere el estado local o remoto del repositorio.
 - **Solo lectura**: Únicamente tienes permitido ejecutar comandos de lectura (como `git status`, `git log`, `git diff`) o comandos para cambiar de rama (`git checkout`, `git switch`) con el único fin de lectura o exploración.
+
+## 5. Gestión y Mantenimiento de Tareas (TO-DO)
+- **Actualización Automática del TO-DO**: Siempre que completes de manera satisfactoria una tarea, o detectes proactivamente una nueva actividad importante para el futuro del proyecto (ej. refactorización necesaria, bugs por resolver, o nuevas características), **debes actualizar automáticamente el archivo `TO-DO.md`** reflejando el progreso. Marca las tareas terminadas y añade cualquier nuevo paso detectado sin necesidad de que el usuario lo solicite explícitamente.
