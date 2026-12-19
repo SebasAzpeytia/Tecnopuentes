@@ -124,31 +124,26 @@ Ya están declaradas como variables CSS en `apps/web/src/styles/tokens.css`.
 
 ---
 
-## 5. Estado actual del proyecto (al momento de este scaffold)
+## 5. Estado actual del proyecto
 
-### ✅ Ya resuelto
-- Diseño completo de wireframes en Figma (archivo "Tecnopuentes").
-- Esquema completo de base de datos con RLS (`supabase/migrations/...`).
-- Configuración de Storage con políticas multi-tenant.
-- Función RPC `canjear_codigo_invitacion` que resuelve toda la lógica de "unirse a un asilo".
-- Stack tecnológico validado (React+Vite PWA / Supabase / NestJS acotado / Zustand).
-- **[NUEVO]** Fase de Maquetación UI 100% completada. Se construyeron todas las pantallas en React para Residente, Monitor y Anfitrión, incluyendo sub-vistas (Ayuda, Notificaciones, etc.).
-- **[NUEVO]** Enrutamiento inteligente y "Route Guards" implementados en `App.tsx` usando Zustand (`useSesionStore`) para proteger rutas por rol.
+### ✅ Lo que ya está construido y funcional (Completado)
+- **Autenticación y Sesión:** Registro e inicio de sesión seguro. Redirección inteligente (Route Guards) inicial dependiendo del rol. Guardado global usando Zustand.
+- **Gestión del Asilo y Usuarios:** Flujo completo de "Unirse a un Asilo" validando códigos únicos a través de función RPC (`canjear_codigo_invitacion`).
+- **Panel del Anfitrión / Monitor:** Dashboard con estadísticas reales (`estadisticas_miembro`). Gestión dinámica de personalización de juegos (Fase 1: Emojis) con lectura/escritura en tiempo real.
+- **Juegos y Puntuaciones:**
+  - **Diseño unificado (`GameLayout`)**: Cabecera estándar y prevención de escapes de pantalla (`popstate`).
+  - **Puntuación Histórica**: La puntuación consulta y suma globalmente a la DB sin bajar de 0.
+  - **Solitario y Memorama**: Totalmente funcionales (motor XState). Se conectan a `juego_elementos_default` para sus cartas e iconos.
+  - **Ajedrez Multijugador (Realtime)**: Lobby de espera dinámico usando **Supabase Presence** (corrigiendo memory leaks anteriores) y **Supabase Broadcast** para invitaciones. Sincronización P2P vía *Postgres Changes*.
+- **UI/UX:** Maquetación 100% completada para todos los roles (Residente, Anfitrión, Monitor).
 
-### ⚠️ Pendiente (Conectividad Final y Storage)
-- Falta conectar la persistencia del chat grupal en tiempo real.
-- Falta integrar la subida real de imágenes y dibujos en la personalización (Fase 2 de Personalización).
-- Completar la sección "Mi Actividad" leyendo el historial real desde Supabase.
+### 🚧 Funcionalidades faltantes (Pendientes)
+- **Subida de Archivos (Fase 2 de Personalización)**: Conectar Supabase Storage para avatares e imágenes/dibujos de juegos.
+- **Mi Actividad:** Mostrar el historial de partidas al residente leyendo Supabase.
+- **Chat Grupal:** Sincronizar en tiempo real el chat con Supabase Realtime (WebSockets).
+- **Gestión de Miembros y Permisos:** Funciones destructivas ("Expulsar usuario") y creación/validación de permisos granulares de Monitores.
 
-### ✅ Logros Recientes
-- Refactorización de la UI del Anfitrión (Panel y Residentes) con estadísticas dinámicas y alertas.
-- Implementación **completa** de la Fase 1 de Personalización (Emojis) con guardado en base de datos.
-- Bloqueo dinámico de emojis duplicados en la interfaz de personalización.
-- Implementación de la tabla `juego_elementos_default` y lectura en tiempo real para cartas de Memorama y Solitario.
-- Implementación del **Solitario** con motor XState y registro de puntuación histórica validando que no baje de 0.
-- Implementación del **Memorama** con temporizador y penalización global de 20 puntos al rendirse.
-- Implementación de **Ajedrez Multijugador** con *Lobby* dinámico usando *Supabase Presence* (evitando invitaciones impertinentes) e invitaciones con *Supabase Broadcast*. Sincronización P2P vía *Postgres Changes*.
-- Creación de un `GameLayout` unificado que estandariza la cabecera (botón rendirse, tiempo, puntos) y previene escapes de pantalla interceptando el botón de retroceso (`popstate`).
+> **NOTA:** Las tareas pendientes detalladas, los siguientes pasos recomendados y las mejoras técnicas (como refactorización a Custom Hooks o ajustes estrictos de RLS) se centralizan a partir de ahora en **`TO-DO.md`**.
 
 ---
 
@@ -210,20 +205,6 @@ comentarios `// TODO`** indicando qué implementar — no hay lógica de
 negocio real todavía, a propósito, para que la próxima sesión de
 desarrollo (tú, o una IA en Antigravity) decida los detalles de
 implementación con el contexto completo de este documento.
-
----
-
-## 8. Próximos pasos recomendados (en orden)
-
-1. **[Completado]** Terminar el Flujo de Unión (Códigos).
-2. **[Completado]** Conectar la Base de Datos al Home del Residente y Panel del Anfitrión.
-3. **[Completado]** Preparar la Personalización (Base de datos) y su aplicación a Memorama y Solitario.
-4. **[Completado]** Implementar el motor de Solitario, Memorama y Ajedrez Multijugador en tiempo real.
-5. **Fase 2 de Personalización**: Subida de imágenes a Supabase Storage y guardado de dibujos en Canvas.
-6. **Mi Actividad + Chat grupal** (probar Supabase Realtime con `mensajes_chat`) + edición de Perfil.
-7. Recién después: Invitar Monitor con lectura/escritura real a la DB, gestión de permisos granulares.
-
-No implementes Trivia, Damas chinas, Lotería ni "Combina Dulces" todavía — están fuera del alcance del v1.
 
 ---
 

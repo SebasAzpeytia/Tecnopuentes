@@ -25,21 +25,34 @@ export default function AjedrezLobby() {
     if (!asiloActivoId || !usuarioId) return;
 
     let lobbyChannel: any;
+    let isMounted = true;
 
     const init = async () => {
-      // 1. Obtener datos del jugador actual
-      const { data: miembro } = await supabase
+      // 1. Obtener miembro
+      const { data: miembro, error: errMiembro } = await supabase
         .from('asilo_miembros')
-        .select('id, nombre, usuario_id')
+        .select('id, usuario_id')
         .eq('usuario_id', usuarioId)
         .eq('asilo_id', asiloActivoId)
-        .single();
+        .maybeSingle();
 
-      if (!miembro) return;
-      setMe({ miembro_id: miembro.id, nombre: miembro.nombre, usuario_id: miembro.usuario_id });
+      if (errMiembro || !miembro || !isMounted) {
+        console.error('[LOBBY] Error al obtener miembro:', errMiembro);
+        return;
+      }
 
-      // 2. Conectar al canal de Presence
-      console.log(`[LOBBY] Conectando al canal: ajedrez_lobby_${asiloActivoId} como ${miembro.nombre}`);
+      // 2. Obtener nombre del perfil
+      const { data: perfil } = await supabase
+        .from('perfiles')
+        .select('nombre_completo')
+        .eq('id', usuarioId)
+        .maybeSingle();
+      
+      const nombre_completo = perfil?.nombre_completo || 'Residente';
+      setMe({ miembro_id: miembro.id, nombre: nombre_completo, usuario_id: miembro.usuario_id });
+
+      // 3. Conectar al canal de Presence
+      console.log(`[LOBBY] Conectando al canal: ajedrez_lobby_${asiloActivoId} como ${nombre_completo} (miembro: ${miembro.id})`);
       lobbyChannel = supabase.channel(`ajedrez_lobby_${asiloActivoId}`, {
         config: {
           presence: {
@@ -56,7 +69,6 @@ export default function AjedrezLobby() {
           
           Object.keys(state).forEach((key) => {
             if (key !== miembro.id) { // No incluirme a mi mismo en la lista
-              // Presence state is an array for each key
               if (state[key].length > 0) {
                 onlinePlayers.push(state[key][0] as Player);
               }
@@ -67,7 +79,6 @@ export default function AjedrezLobby() {
         })
         .on('broadcast', { event: 'invitation' }, ({ payload }: any) => {
           console.log('[LOBBY] Broadcast recibido (invitation):', payload);
-          // Check if this invitation is for me
           if (payload.to_miembro_id === miembro.id) {
             console.log(`[LOBBY] ¡Invitación recibida de ${payload.from_nombre}!`);
             setIncomingInvite({
@@ -78,7 +89,6 @@ export default function AjedrezLobby() {
         })
         .on('broadcast', { event: 'invitation_accepted' }, ({ payload }: any) => {
           console.log('[LOBBY] Broadcast recibido (invitation_accepted):', payload);
-          // Check if the accepted invitation was sent by me
           if (payload.to_miembro_id === miembro.id) {
             console.log(`[LOBBY] Invitación aceptada. Navegando a partida: ${payload.partida_id}`);
             navigate(`/juegos/ajedrez/${payload.partida_id}`);
@@ -91,15 +101,19 @@ export default function AjedrezLobby() {
             alert(`${payload.from_nombre} no puede jugar en este momento.`);
           }
         })
-        .subscribe(async (status: string) => {
-          console.log(`[LOBBY] Estado de conexión al canal: ${status}`);
-          if (status === 'SUBSCRIBED') {
-            const trackStatus = await lobbyChannel.track({
-              miembro_id: miembro.id,
-              nombre: miembro.nombre,
-              usuario_id: miembro.usuario_id
-            });
-            console.log(`[LOBBY] Track response:`, trackStatus);
+        .subscribe(async (status: string, err: any) => {
+          console.log(`[LOBBY] Estado de conexión al canal: ${status}`, err);
+          if (status === 'SUBSCRIBED' && isMounted) {
+            try {
+              const trackStatus = await lobbyChannel.track({
+                miembro_id: miembro.id,
+                nombre: nombre_completo, // <- CORREGIDO: antes era miembro.nombre (undefined)
+                usuario_id: miembro.usuario_id
+              });
+              console.log(`[LOBBY] Track response:`, trackStatus);
+            } catch (trackErr) {
+              console.error('[LOBBY] Error en track:', trackErr);
+            }
           }
         });
 
@@ -109,7 +123,9 @@ export default function AjedrezLobby() {
     init();
 
     return () => {
+      isMounted = false;
       if (lobbyChannel) {
+        console.log('[LOBBY] Limpiando canal de Supabase');
         supabase.removeChannel(lobbyChannel);
       }
     };
@@ -150,7 +166,7 @@ export default function AjedrezLobby() {
       if (error || !partida) throw error;
       
       // Notify the inviter that we accepted and give them the match ID
-      channel.send({
+      await channel.send({
         type: 'broadcast',
         event: 'invitation_accepted',
         payload: {
@@ -159,6 +175,9 @@ export default function AjedrezLobby() {
           partida_id: partida.id
         }
       });
+
+      // Pequeña espera para asegurar que el mensaje salga por el WebSocket antes del desmontaje
+      await new Promise((resolve) => setTimeout(resolve, 150));
       
       // Navigate ourselves to the game
       navigate(`/juegos/ajedrez/${partida.id}`);
@@ -189,7 +208,9 @@ export default function AjedrezLobby() {
       onSurrender={() => setShowSurrenderModal(true)} 
       timeSeconds={0} 
       score={0} 
-      backgroundColor="var(--color-navy)"
+      backgroundColor="var(--color-bg)"
+      leftActionText="Salir"
+      leftActionIcon="fa-arrow-right-from-bracket"
     >
       <div style={{
         maxWidth: '800px',
@@ -305,14 +326,44 @@ export default function AjedrezLobby() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <button
               onClick={acceptInvite}
-              style={{ padding: '16px', backgroundColor: 'var(--color-green)', color: 'var(--color-white)', border: 'none', borderRadius: '12px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 4px 6px rgba(22, 163, 74, 0.2)' }}
+              style={{
+                padding: '16px 24px',
+                backgroundColor: 'var(--color-blue)',
+                color: 'var(--color-white)',
+                border: 'none',
+                borderRadius: 'var(--radius-button)',
+                fontSize: '18px',
+                fontWeight: 700,
+                fontFamily: 'var(--font-title)',
+                cursor: 'pointer',
+                boxShadow: '0 4px 14px rgba(29, 69, 158, 0.35)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '10px'
+              }}
             >
+              <i className="fa-solid fa-check"></i>
               Aceptar y jugar
             </button>
             <button
               onClick={declineInvite}
-              style={{ padding: '16px', backgroundColor: 'transparent', color: 'var(--color-gray)', border: 'none', borderRadius: '12px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer' }}
+              style={{
+                padding: '14px 24px',
+                backgroundColor: 'transparent',
+                color: 'var(--color-gray)',
+                border: '1px solid var(--color-light-gray)',
+                borderRadius: 'var(--radius-button)',
+                fontSize: '16px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px'
+              }}
             >
+              <i className="fa-solid fa-xmark"></i>
               Rechazar
             </button>
           </div>
@@ -330,13 +381,37 @@ export default function AjedrezLobby() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <button
               onClick={() => navigate('/home', { replace: true })}
-              style={{ padding: '16px', backgroundColor: 'var(--color-red)', color: 'var(--color-white)', border: 'none', borderRadius: '12px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer' }}
+              style={{
+                padding: '16px 24px',
+                backgroundColor: 'var(--color-red)',
+                color: 'var(--color-white)',
+                border: 'none',
+                borderRadius: 'var(--radius-button)',
+                fontSize: '18px',
+                fontWeight: 700,
+                fontFamily: 'var(--font-title)',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px'
+              }}
             >
+              <i className="fa-solid fa-arrow-right-from-bracket"></i>
               Salir
             </button>
             <button
               onClick={() => setShowSurrenderModal(false)}
-              style={{ padding: '16px', backgroundColor: 'transparent', color: 'var(--color-gray)', border: 'none', borderRadius: '12px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer' }}
+              style={{
+                padding: '14px 24px',
+                backgroundColor: 'transparent',
+                color: 'var(--color-gray)',
+                border: '1px solid var(--color-light-gray)',
+                borderRadius: 'var(--radius-button)',
+                fontSize: '16px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
             >
               Quedarme
             </button>

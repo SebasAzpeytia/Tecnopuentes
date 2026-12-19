@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
 import { useSesionStore } from '@/state/useSesionStore';
@@ -6,6 +6,29 @@ import GameLayout from '@/components/ui/GameLayout';
 import ModalBase from '@/components/ui/ModalBase';
 import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
+
+// Error Boundary para prevenir pantallas blancas en fallos de renderizado
+class ErrorBoundary extends React.Component<{ children: React.ReactNode; fallback: React.ReactNode }, { hasError: boolean }> {
+  constructor(props: { children: React.ReactNode; fallback: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('[AjedrezJuego] Error atrapado por ErrorBoundary:', error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
 
 export default function AjedrezJuego() {
   const { partidaId } = useParams();
@@ -52,25 +75,55 @@ export default function AjedrezJuego() {
       setMiembroId(miembro.id);
 
       // 2. Obtener datos de la partida
-      const { data: partida } = await supabase
+      const { data: partida, error } = await supabase
         .from('partidas_ajedrez')
-        .select('*, blancas:asilo_miembros!jugador_blancas(nombre), negras:asilo_miembros!jugador_negras(nombre)')
+        .select('*')
         .eq('id', partidaId)
-        .single();
+        .maybeSingle();
 
-      if (!partida) {
+      if (error || !partida) {
+        console.error('Error fetching partida:', error);
         alert('Partida no encontrada');
         navigate('/juegos/ajedrez');
         return;
       }
 
+      // Obtener nombres de jugadores
+      let nombreBlancas = 'Blancas';
+      let nombreNegras = 'Negras';
+
+      const idsAMapear = [partida.jugador_blancas, partida.jugador_negras].filter(Boolean);
+      if (idsAMapear.length > 0) {
+        const { data: miembrosPartida } = await supabase
+          .from('asilo_miembros')
+          .select('id, usuario_id')
+          .in('id', idsAMapear);
+
+        if (miembrosPartida && miembrosPartida.length > 0) {
+          const uids = miembrosPartida.map((m: any) => m.usuario_id);
+          const { data: perfilesPartida } = await supabase
+            .from('perfiles')
+            .select('id, nombre_completo')
+            .in('id', uids);
+
+          const mapaPerfiles: Record<string, string> = {};
+          perfilesPartida?.forEach((p: any) => { mapaPerfiles[p.id] = p.nombre_completo; });
+
+          const uIdBlancas = miembrosPartida.find((m: any) => m.id === partida.jugador_blancas)?.usuario_id;
+          const uIdNegras = miembrosPartida.find((m: any) => m.id === partida.jugador_negras)?.usuario_id;
+
+          if (uIdBlancas && mapaPerfiles[uIdBlancas]) nombreBlancas = mapaPerfiles[uIdBlancas];
+          if (uIdNegras && mapaPerfiles[uIdNegras]) nombreNegras = mapaPerfiles[uIdNegras];
+        }
+      }
+
       // Determinar mi color y el nombre del oponente
       if (partida.jugador_blancas === miembro.id) {
         setMiColor('white');
-        setOponenteNombre(partida.negras?.nombre || 'Oponente');
+        setOponenteNombre(nombreNegras);
       } else if (partida.jugador_negras === miembro.id) {
         setMiColor('black');
-        setOponenteNombre(partida.blancas?.nombre || 'Oponente');
+        setOponenteNombre(nombreBlancas);
       } else {
         alert('No eres parte de esta partida');
         navigate('/juegos/ajedrez');
@@ -154,11 +207,14 @@ export default function AjedrezJuego() {
     }
 
     try {
+      const pieceTypeStr = typeof piece === 'string' ? piece : (piece?.pieceType || '');
+      const promotion = pieceTypeStr[1]?.toLowerCase() ?? 'q';
+
       // Intentar hacer el movimiento localmente
       const move = game.move({
         from: sourceSquare,
         to: targetSquare,
-        promotion: piece[1]?.toLowerCase() ?? 'q', // Siempre promueve a reina para simplicidad
+        promotion,
       });
 
       if (move === null) return false;
@@ -185,7 +241,10 @@ export default function AjedrezJuego() {
         turno: game.turn(),
         estado: nuevoEstado,
         ganador_id: ganadorId
-      }).eq('id', partidaId).then(() => {
+      }).eq('id', partidaId).then(({ error }) => {
+        if (error) {
+          console.error('[JUEGO] Error al actualizar movimiento en BD:', error);
+        }
         if (nuevoEstado === 'finalizada') {
           registrarResultados(nuevoEstado, ganadorId);
         }
@@ -193,6 +252,7 @@ export default function AjedrezJuego() {
 
       return true;
     } catch (e) {
+      console.error('[JUEGO] Error en onDrop:', e);
       return false;
     }
   };
@@ -200,9 +260,6 @@ export default function AjedrezJuego() {
   const registrarResultados = async (estadoFinal: string, ganadorId: string | null) => {
     if (!miembroId || !asiloActivoId) return;
 
-    // Solo el ganador (o el perdedor si el otro abandonó) registra los puntos para evitar duplicidad de lógica.
-    // Pero en realidad cada cliente puede registrar su propio resultado para evitar problemas.
-    
     // Mi puntaje: 100 si gano, 0 si empato/pierdo
     let puntos = 0;
     if (ganadorId === miembroId) {
@@ -236,7 +293,6 @@ export default function AjedrezJuego() {
     
     if (gameStatus === 'en_curso' && miembroId) {
       // Si nos rendimos, el oponente es el ganador
-      // Obtenemos al oponente de la BD primero
       const { data: partida } = await supabase.from('partidas_ajedrez').select('jugador_blancas, jugador_negras').eq('id', partidaId).single();
       const oponenteId = partida?.jugador_blancas === miembroId ? partida.jugador_negras : partida?.jugador_blancas;
 
@@ -267,32 +323,67 @@ export default function AjedrezJuego() {
 
   return (
     <GameLayout 
-      onSurrender={() => setShowSurrenderModal(true)} 
+      onSurrender={() => {
+        if (gameStatus === 'esperando') {
+          supabase.from('partidas_ajedrez').update({ estado: 'abandonada' }).eq('id', partidaId);
+          navigate('/juegos/ajedrez', { replace: true });
+        } else {
+          setShowSurrenderModal(true);
+        }
+      }}
       timeSeconds={elapsedSeconds} 
       score={miColor === 'white' ? 'Blancas' : (miColor === 'black' ? 'Negras' : '')} 
-      backgroundColor="var(--color-navy)"
+      backgroundColor="var(--color-bg)"
+      leftActionText={gameStatus === 'esperando' ? 'Salir' : 'Rendirse'}
+      leftActionIcon={gameStatus === 'esperando' ? 'fa-arrow-right-from-bracket' : 'fa-flag'}
     >
-      <div style={{
+      <section style={{
         maxWidth: '800px',
         margin: '0 auto',
         padding: '16px',
         display: 'flex',
         flexDirection: 'column',
-        alignItems: 'center'
+        alignItems: 'center',
+        width: '100%'
       }}>
         
         {loading ? (
           <div style={{ textAlign: 'center', padding: '40px', marginTop: '60px' }}>
-            <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '48px', color: 'var(--color-white)' }}></i>
+            <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '48px', color: 'var(--color-navy)' }}></i>
+            <p style={{ marginTop: '16px', color: 'var(--color-gray)', fontSize: '18px' }}>Cargando partida de ajedrez...</p>
           </div>
         ) : (
-          <>
+          <ErrorBoundary
+            fallback={
+              <div style={{ textAlign: 'center', padding: '40px', backgroundColor: 'var(--color-white)', borderRadius: '16px', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', marginTop: '40px' }}>
+                <i className="fa-solid fa-triangle-exclamation" style={{ fontSize: '48px', color: 'var(--color-orange)', marginBottom: '16px' }}></i>
+                <h2 style={{ fontSize: '20px', color: 'var(--color-text)', marginBottom: '12px' }}>Hubo un problema al cargar el tablero</h2>
+                <p style={{ color: 'var(--color-gray)', marginBottom: '24px' }}>No fue posible inicializar los componentes gráficos del ajedrez.</p>
+                <button
+                  onClick={() => navigate('/juegos/ajedrez', { replace: true })}
+                  style={{
+                    padding: '12px 24px',
+                    backgroundColor: 'var(--color-blue)',
+                    color: 'var(--color-white)',
+                    border: 'none',
+                    borderRadius: 'var(--radius-button)',
+                    fontSize: '16px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Regresar al lobby
+                </button>
+              </div>
+            }
+          >
             <div style={{ 
               backgroundColor: 'var(--color-surface)', 
               padding: '16px 32px', 
               borderRadius: '999px',
               marginBottom: '24px',
-              boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+              boxShadow: '0 4px 6px rgba(0,0,0,0.06)',
+              border: '1px solid var(--color-light-gray)',
               display: 'flex',
               alignItems: 'center',
               gap: '12px'
@@ -310,30 +401,31 @@ export default function AjedrezJuego() {
 
             <div style={{ 
               width: '100%', 
-              maxWidth: '500px',
+              maxWidth: '480px',
               aspectRatio: '1',
-              boxShadow: '0 10px 25px rgba(0,0,0,0.3)',
-              borderRadius: '8px',
-              overflow: 'hidden'
+              boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+              borderRadius: '12px',
+              overflow: 'hidden',
+              backgroundColor: '#e9eef7'
             }}>
               <Chessboard 
                 options={{
                   position: fen,
                   onPieceDrop: onDrop,
                   boardOrientation: miColor || 'white',
-                  darkSquareStyle: { backgroundColor: '#1e3a8a' }, // var(--color-navy)
-                  lightSquareStyle: { backgroundColor: '#e2e8f0' } // var(--color-surface)
+                  darkSquareStyle: { backgroundColor: '#1d459e' },
+                  lightSquareStyle: { backgroundColor: '#e9eef7' }
                 }}
               />
             </div>
             
-            <div style={{ marginTop: '24px', fontSize: '18px', color: 'rgba(255,255,255,0.8)' }}>
-              Estás jugando contra: <strong>{oponenteNombre}</strong>
-            </div>
-          </>
+            <p style={{ marginTop: '24px', fontSize: '18px', color: 'var(--color-gray)' }}>
+              Estás jugando contra: <strong style={{ color: 'var(--color-text)' }}>{oponenteNombre}</strong>
+            </p>
+          </ErrorBoundary>
         )}
 
-      </div>
+      </section>
 
       {/* Modal Rendirse */}
       <ModalBase isOpen={showSurrenderModal} onClose={() => setShowSurrenderModal(false)}>

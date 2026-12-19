@@ -15,6 +15,20 @@ export default defineConfig({
     },
   },
   plugins: [
+    {
+      name: 'fix-react-chessboard-react18',
+      enforce: 'pre',
+      transform(code, id) {
+        if (id.includes('react-chessboard') && (code.includes('use(ChessboardContext)') || code.includes('React.use(ChessboardContext)'))) {
+          return {
+            code: code
+              .replace(/use\(ChessboardContext\)/g, 'useContext(ChessboardContext)')
+              .replace(/React\.use\(ChessboardContext\)/g, 'React.useContext(ChessboardContext)'),
+            map: null,
+          };
+        }
+      },
+    },
     react(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -36,4 +50,25 @@ export default defineConfig({
       },
     }),
   ],
+  optimizeDeps: {
+    esbuildOptions: {
+      plugins: [
+        {
+          name: 'fix-react-chessboard-react18-esbuild',
+          setup(build) {
+            build.onLoad({ filter: /react-chessboard/ }, async (args) => {
+              const fs = await import('fs');
+              const contents = await fs.promises.readFile(args.path, 'utf8');
+              return {
+                contents: contents
+                  .replace(/use\(ChessboardContext\)/g, 'useContext(ChessboardContext)')
+                  .replace(/React\.use\(ChessboardContext\)/g, 'React.useContext(ChessboardContext)'),
+                loader: 'js',
+              };
+            });
+          },
+        },
+      ],
+    },
+  },
 });

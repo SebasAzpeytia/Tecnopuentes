@@ -5,6 +5,8 @@ interface GameLayoutProps {
   timeSeconds?: number;
   score?: React.ReactNode;
   backgroundColor?: string;
+  leftActionText?: string;
+  leftActionIcon?: string;
   children: React.ReactNode;
 }
 
@@ -19,6 +21,8 @@ export default function GameLayout({
   timeSeconds, 
   score, 
   backgroundColor = 'var(--color-bg)',
+  leftActionText = 'Rendirse',
+  leftActionIcon = 'fa-flag',
   children 
 }: GameLayoutProps) {
   return (
@@ -51,7 +55,7 @@ export default function GameLayout({
               cursor: 'pointer'
             }}
           >
-            <i className="fa-solid fa-flag"></i> Rendirse
+            <i className={`fa-solid ${leftActionIcon}`}></i> {leftActionText}
           </button>
         ) : <div style={{ width: '100px' }} />}
         
